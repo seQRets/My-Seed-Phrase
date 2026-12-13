@@ -123,9 +123,14 @@ the rolls withdraws the acknowledgement.
 
 Each panel keeps its own seed field, and clearing one leaves the other two
 alone. Anything the generator produces — a complete seed or a partial one —
-lands in that panel's field **blurred**, so it is not readable over your
-shoulder; words you type yourself stay visible, and the blur state carries
-through when you complete them. An eye control reveals and
+lands in that panel's field **hidden**: every character, spaces included,
+drawn as the same soft dot, so neither someone over your shoulder nor a
+screenshot can read it, only how long it is. (Hidden used to mean the letters
+under a soft blur, and a blur of letters from a 2048-word list can be matched
+back to the words from a screenshot; v1.8.7 replaced it.) Words you paste
+arrive hidden the same way; words you type yourself stay visible while you
+type, and the hidden state carries through when you complete them. A word
+that is not on the list is named by its place, never spelled out. An eye control reveals and
 hides, a copy control copies — with the usual warning that the clipboard can be
 read by anything running on the machine. The valid endings are listed below
 with the picked word marked; clicking a different one swaps the ending in the
@@ -307,7 +312,7 @@ Honest limits, none of which are fixable in a web page:
   of memory and parked some of it there.
 - **Your dice rolls.** The numbers are the seed one step earlier: anyone who has
   them can work out every word, on any computer, for ever. The page gives them
-  the same blur the seed box gets and clears everything worked out from them,
+  the same dots the seed box gets and clears everything worked out from them,
   but the paper you rolled onto is outside its reach. Destroy it once the words
   are written down and checked.
 - **A copy you save while a phrase is on screen.** File → Save Page As writes

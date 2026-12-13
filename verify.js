@@ -86,7 +86,7 @@ async function launch(bin, port = 9333) {
   for (let i = 0; i < 300; i++) {
     try {
       const v = await fetch(`http://127.0.0.1:${port}/json/version`).then(r => r.json());
-      return { proc, wsUrl: v.webSocketDebuggerUrl, version: v.Browser };
+      return { proc, dir, wsUrl: v.webSocketDebuggerUrl, version: v.Browser };
     } catch { await new Promise(r => setTimeout(r, 100)); }
   }
   proc.kill(); throw new Error('Chrome did not start.\n' + err);
@@ -235,6 +235,15 @@ function sourceChecks() {
     && !SRC.includes(SNAP_FP_ROLL),
     'a planted value also occurs in index.html, so its scrub check proves nothing');
   chk('no Math.random() anywhere', (SRC.match(/Math\.random\s*\(/g) || []).length === 0);
+  // Without autocomplete="off" Chrome writes a field's contents into the session
+  // file in its profile, readonly or not. The two boxes that only ever show a
+  // made seed lacked it until v1.8.7, and their seeds outlived the browser on
+  // disk. profileCheck() below catches it happening; this catches the cause.
+  const areas = [...SRC.matchAll(/<textarea\b[^>]*>/g)].map(m => m[0]);
+  const saved = areas.filter(t => !/\sautocomplete="off"/.test(t));
+  chk('every seed field opts out of the browser saving what it holds',
+    areas.length === 4 && saved.length === 0,
+    saved.length ? 'no autocomplete="off": ' + saved.join(' ') : `${areas.length} fields`);
   const csp = (SRC.match(/http-equiv="Content-Security-Policy"[\s\S]*?content="([^"]+)"/) || [])[1] || '';
   // The favicon needs img-src data:. That is inline, not a fetch. What must never
   // appear is a source that can reach the network — a scheme, a host, or a wildcard.
@@ -459,6 +468,37 @@ async function pageChecks(browser, fileUrl, httpUrl) {
     $('gpeek').click(); r.madeEyeWorks = !$('gseed').classList.contains('shield');
     $('gclr').click();
     return r;`);
+  // A hidden field used to draw its own letters under a soft smudge, and that
+  // read straight back: a screenshot matched against all 2048 words, smudged the
+  // same way, gave up 12 words of 12 and 24 of 24. Hidden now means identical
+  // dots, spaces included, so a hidden seed and filler of the same length must
+  // draw the same pixels, wrapping included. Shown, they must differ, or the
+  // screenshot is not of the field at all and proves nothing.
+  const shotOf = async id => {
+    const b = await p.evaluate(`${HELPERS} $('${id}').scrollIntoView({block:'center'});
+      await new Promise(z=>requestAnimationFrame(()=>requestAnimationFrame(z)));
+      const r=$('${id}').getBoundingClientRect(); return {x:r.left+scrollX,y:r.top+scrollY,w:r.width}`);
+    // inside the border (green for a valid seed) and clear of the controls and
+    // the fingerprint, which differ between any two seeds
+    return (await p.S('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true,
+      clip: { x: Math.floor(b.x) + 2, y: Math.floor(b.y) + 2, width: Math.floor(b.w) - 140,
+              height: 70, scale: 1 } })).data;
+  };
+  const dots = {};
+  for (const [id, panel] of [['gseed', 'makepath'], ['dseed', 'dicepath'], ['in', 'finishpath'], ['rolls', 'dicepath']]) {
+    const real = id === 'rolls' ? ROLLS100 : diceMnemonic(ROLLS100, 24).join(' ');
+    const filler = (id === 'rolls' ? '1' : 'x').repeat(real.length);
+    const show = async (v, hidden) => {
+      await p.evaluate(`${HELPERS} $('${panel}').open = true; await new Promise(z=>setTimeout(z,80));
+        const f=$('${id}'); f.blur(); f.value=${JSON.stringify(v)}; f.classList.toggle('shield', ${hidden});`);
+      return shotOf(id);
+    };
+    dots[id] = { hiddenSame: (await show(real, true)) === (await show(filler, true)),
+                 shownDiffer: (await show(real, false)) !== (await show(filler, false)) };
+  }
+  await p.evaluate(`${HELPERS} ['gclr','diceclr','clr'].forEach(b=>$(b).click());`);
+  chk('a hidden field gives away how long it is and nothing more',
+    Object.values(dots).every(d => d.hiddenSame && d.shownDiffer), JSON.stringify(dots));
   chk('typing never lifts an engaged blur, and made seeds cannot be typed into',
       !shieldTyping.err && shieldTyping.bornVisible && shieldTyping.hides && shieldTyping.typingStaysHidden
         && shieldTyping.visibleStaysVisible && shieldTyping.madeBornHidden && shieldTyping.madeReadonly && shieldTyping.madeEyeWorks,
@@ -1281,6 +1321,40 @@ async function diceChecks(browser, base) {
   chk('the rolls can be hidden before the first is typed, and stay hidden while typing',
       r.eyeWhenEmpty && r.hiddenFirst && r.stillHidden, JSON.stringify(r));
 
+  // A paste arrives whole, so it arrives hidden: eleven pasted words used to sit
+  // on screen in clear the moment they landed. And with the box hidden, an
+  // error line must not spell out the word it objects to, since a misspelt word
+  // of a seed is most of that word. Places, never words.
+  r = await p.evaluate(`${HELPERS}
+    const tick = () => new Promise(z=>setTimeout(z,80));
+    $('finishpath').open = true; await tick(); $('clr').click();
+    const f = $('in');
+    f.value = 'abandon abandon'; f.dispatchEvent(new Event('input'));
+    if (f.classList.contains('shield')) $('peek').click();
+    const typedShown = !f.classList.contains('shield') && $('peek').getAttribute('aria-pressed') === 'true';
+    f.dispatchEvent(new ClipboardEvent('paste', {bubbles:true, cancelable:true}));
+    f.value = 'abandon abandon zzbadword abandon abandon abandon abandon abandon abandon abandon abandon';
+    f.dispatchEvent(new Event('input'));
+    const pasteHidden = typedShown && f.classList.contains('shield') && $('inctl').style.display !== 'none'
+                     && $('peek').getAttribute('aria-pressed') === 'false'
+                     && $('peekslash').style.display === 'none';
+    $('go').click(); await wait(()=>$('st').textContent);
+    const st = $('st').textContent;
+    f.value += ' about'; f.dispatchEvent(new Event('input'));
+    const note = $('invalidnote').textContent;
+    $('clr').click();
+    $('dicepath').open = true; await tick();
+    if ($('rolls').classList.contains('shield')) $('dicepeek').click();
+    const rollsShownFirst = !$('rolls').classList.contains('shield');
+    $('rolls').dispatchEvent(new ClipboardEvent('paste', {bubbles:true, cancelable:true}));
+    const rollsHidden = $('rolls').classList.contains('shield');
+    $('diceclr').click();
+    return {pasteHidden, st, note, rollsShownFirst, rollsHidden};`);
+  chk('a paste arrives hidden, and a word off the list is named by its place, not spelled out',
+      r.pasteHidden && r.rollsShownFirst && r.rollsHidden
+      && /^✕ +Word 3 is not a BIP-39 word\.$/.test(r.st) && /Word 3 is not/.test(r.note)
+      && !/zzbadword/.test(r.st + r.note), JSON.stringify(r));
+
   // An emoji is two UTF-16 units. Splitting the input by unit once reported a
   // single pasted die as two replacement marks. Named whole, or not at all.
   r = await p.evaluate(`${HELPERS}
@@ -1336,9 +1410,12 @@ async function diceChecks(browser, base) {
   // directly and have to survive. A Clear wired to scrubDerived(), which wipes
   // every field on the page, is what this catches.
   r = await p.evaluate(`${HELPERS}
+    // the verification card belongs to no panel, so no Clear may close it
     const plant = () => { $('gseed').value='PLANT-MAKE'; $('dseed').value='PLANT-ROLL';
-                          $('rolls').value='123456';    $('in').value='PLANT-FINISH' };
-    const held = () => [$('gseed').value, $('dseed').value, $('rolls').value, $('in').value];
+                          $('rolls').value='123456';    $('in').value='PLANT-FINISH';
+                          $('testout').style.display='block' };
+    const held = () => [$('gseed').value, $('dseed').value, $('rolls').value, $('in').value,
+                        $('testout').style.display];
     plant(); $('clr').click();     const afterFinish = held();
     plant(); $('gclr').click();    const afterMake   = held();
     plant(); $('diceclr').click(); const afterRoll   = held();
@@ -1356,9 +1433,9 @@ async function diceChecks(browser, base) {
     return { afterFinish, afterMake, afterRoll, distinct: made !== $('dseed').value };`);
   chk('each Clear touches only its own panel, and the panels do not share a seed',
       !r.err && r.distinct
-      && r.afterFinish.join()==='PLANT-MAKE,PLANT-ROLL,123456,'
-      && r.afterMake.join()===',PLANT-ROLL,123456,PLANT-FINISH'
-      && r.afterRoll.join()==='PLANT-MAKE,,,PLANT-FINISH',
+      && r.afterFinish.join()==='PLANT-MAKE,PLANT-ROLL,123456,,block'
+      && r.afterMake.join()===',PLANT-ROLL,123456,PLANT-FINISH,block'
+      && r.afterRoll.join()==='PLANT-MAKE,,,PLANT-FINISH,block',
       r.err || JSON.stringify(r));
 
   // Invariant 7 used to govern one field and now governs three: a seed in any of
@@ -1425,11 +1502,63 @@ async function diceChecks(browser, base) {
   await p.close();
 }
 
+// Chrome keeps each tab's form state in the session file in its profile, on
+// disk, for as long as the profile exists, and that state holds what a field
+// contains unless the field says autocomplete="off". The two boxes that only
+// show a made seed lacked it until v1.8.7, so a seed from Generate or from dice
+// outlived the browser in Default/Sessions. So: make both, give Chrome time to
+// save its session, close it the way a person would, and search the profile.
+// A field planted without the attribute has to turn up there, or Chrome saved
+// nothing at all and the search proves nothing. Runs last: it ends the browser.
+async function profileCheck(browser, base) {
+  console.log('\n--- what the browser keeps on disk ---');
+  const p = await openPage(browser, base + '/');
+  const r = await p.evaluate(`${HELPERS}
+    const tick = ms => new Promise(z=>setTimeout(z,ms));
+    const control = document.createElement('textarea');
+    control.value = 'profile control ' + crypto.randomUUID();
+    document.body.appendChild(control);
+    $('makepath').open = true; await tick(80);
+    $('genlen').value='24'; $('genfull').click();
+    if(!await wait(()=>$('gseed').value)) return {err:'panel 1 timeout'};
+    const made = $('gseed').value;
+    await tick(3500);                       // left on screen while it is copied out
+    $('dicepath').open = true; await tick(80);
+    $('rolls').value=${JSON.stringify(ROLLS100)}; $('rolls').dispatchEvent(new Event('input'));
+    if(!await wait(()=>!$('dicego').disabled)) return {err:'dice never armed'};
+    $('dicego').click();
+    if(!await wait(()=>$('dseed').value)) return {err:'panel 2 timeout'};
+    const rolled = $('dseed').value;
+    await tick(3500);
+    return {control: control.value, made, rolled};`);
+  if (r.err) { chk('nothing the page makes is kept in the browser profile', false, r.err); return; }
+  const exited = new Promise(z => browser.proc.once('exit', z));
+  await connect(browser.wsUrl).send('Browser.close').catch(() => {});
+  await Promise.race([exited, new Promise(z => setTimeout(z, 10000))]);
+  const needles = { control: r.control, 'panel 1 seed': r.made.split(' ').slice(0, 4).join(' '),
+    'dice seed': r.rolled.split(' ').slice(0, 4).join(' '), rolls: ROLLS100.slice(0, 32) };
+  const found = new Set();
+  const walk = d => { for (const f of fs.readdirSync(d)) {
+    const f2 = path.join(d, f); let st; try { st = fs.lstatSync(f2) } catch { continue }
+    if (st.isDirectory()) walk(f2);
+    else if (st.isFile()) { const buf = fs.readFileSync(f2);
+      for (const [k, v] of Object.entries(needles))
+        if (buf.includes(Buffer.from(v, 'utf16le')) || buf.includes(Buffer.from(v, 'utf8'))) found.add(k); } } };
+  walk(browser.dir);
+  const leaked = [...found].filter(k => k !== 'control');
+  chk('nothing the page makes is kept in the browser profile',
+    found.has('control') && leaked.length === 0,
+    !found.has('control') ? 'Chrome saved no form state this run, so the search proves nothing'
+      : leaked.length ? 'on disk after closing: ' + leaked.join(', ') : 'searched after closing Chrome');
+}
+
 async function calibrate(browser, fileUrl) {
   console.log('\n--- strength read-out calibration (4,000 draws per length) ---');
   const p = await openPage(browser, fileUrl);
   const r = await p.evaluate(`
     const out={false_alarms:{},patterns:{}};
+    // uniform words, masked to 11 bits: what a generator hands assess()
+    const randomWords=n=>[...crypto.getRandomValues(new Uint16Array(n))].map(v=>WORDS[v&2047]);
     for (const L of [11,14,17,20,23]) {
       let flagged=0;
       for (let i=0;i<4000;i++) if (assess(randomWords(L)).flags.length) flagged++;
@@ -1504,35 +1633,49 @@ async function calibrate(browser, fileUrl) {
         // document under a class that says it was picked.
         const chips = Array.from({length: 127},
           (_, i) => `<div class="w">cand${i}</div>`).join('') + SNAP_CHIP;
-        s = s.replace('<textarea id="in"', '<textarea class="shield" id="in"')
-             .replace('<div class="inwrap" id="inwrap">', '<div class="inwrap on fp" id="inwrap">')
-             .replace('<div class="inctl" id="inctl" style="display:none">',
-                      '<div class="inctl" id="inctl" style="display: flex;">')
-             .replace('<div id="out" style="display:none">',
-                      '<div id="out" style="display: block;">')
-             .replace('<div class="h on" id="outlbl"></div>',
-                      '<div class="h on" id="outlbl">Word 12 · 128 valid endings</div>')
-             .replace('<div class="grid" id="grid"></div>',
-                      `<div class="grid" id="grid">${chips}</div>`)
-             .replace('<div class="hint" id="randnote" style="display:none"></div>',
-                      `<div class="hint" id="randnote" style="display: block;">${SNAP_NOTE}</div>`)
-             .replace('<div class="status" id="st"></div>',
-                      '<div class="status ok" id="st">✓  Complete 12-word seed in the box above.</div>')
-             .replace('<b id="infpv">…</b>', `<b id="infpv">${SNAP_FP}</b>`)
-             .replace('<b id="gfpv">…</b>', `<b id="gfpv">${SNAP_FP_MADE}</b>`)
-             .replace('<b id="dfpv">…</b>', `<b id="dfpv">${SNAP_FP_ROLL}</b>`)
-             .replace('<div class="infp" id="gfp" style="display:none">',
-                      '<div class="infp" id="gfp" style="display: block;">')
-             .replace('<div class="infp" id="dfp" style="display:none">',
-                      '<div class="infp" id="dfp" style="display: block;">')
-             .replace('<div class="infp" id="infp" style="display:none">',
-                      '<div class="infp" id="infp" style="display: block;">')
-             .replace('<div class="meter" id="meter" style="display:none">',
-                      '<div class="meter" id="meter" style="display: block;">')
-             .replace('<div class="hint" id="dicequal"></div>',
-                      `<div class="hint bad-c" id="dicequal">\u26a0\ufe0e These rolls do not look rolled \u2014 ${SNAP_ROLLQ}.</div>`)
-             .replace('<span class="rollnum" id="dicecount">0</span>',
-                      '<span class="rollnum" id="dicecount">73 of 100</span>');
+        // Every planting must land. One that silently missed meant its sentinel
+        // was never in the snapshot, and the scrub check passed on nothing: the
+        // status line's did exactly that from v1.8.6, when #st gained its
+        // role and aria-live attributes and this needle stopped matching.
+        for (const [from, to] of [
+          ['<textarea id="in"',
+           '<textarea class="shield" id="in"'],
+          ['<div class="inwrap" id="inwrap">',
+           '<div class="inwrap on fp" id="inwrap">'],
+          ['<div class="inctl" id="inctl" style="display:none">',
+           '<div class="inctl" id="inctl" style="display: flex;">'],
+          ['<div id="out" style="display:none">',
+           '<div id="out" style="display: block;">'],
+          ['<div class="h on" id="outlbl"></div>',
+           '<div class="h on" id="outlbl">Word 12 · 128 valid endings</div>'],
+          ['<div class="grid" id="grid" translate="no"></div>',
+           `<div class="grid" id="grid" translate="no">${chips}</div>`],
+          ['<div class="hint" id="randnote" style="display:none" translate="no"></div>',
+           `<div class="hint" id="randnote" style="display: block;" translate="no">${SNAP_NOTE}</div>`],
+          ['<div class="status" id="st" role="status" aria-live="polite"></div>',
+           '<div class="status ok" id="st" role="status" aria-live="polite">✓  Complete 12-word seed in the box above.</div>'],
+          ['<b id="infpv" translate="no">…</b>',
+           `<b id="infpv" translate="no">${SNAP_FP}</b>`],
+          ['<b id="gfpv" translate="no">…</b>',
+           `<b id="gfpv" translate="no">${SNAP_FP_MADE}</b>`],
+          ['<b id="dfpv" translate="no">…</b>',
+           `<b id="dfpv" translate="no">${SNAP_FP_ROLL}</b>`],
+          ['<div class="infp" id="gfp" style="display:none">',
+           '<div class="infp" id="gfp" style="display: block;">'],
+          ['<div class="infp" id="dfp" style="display:none">',
+           '<div class="infp" id="dfp" style="display: block;">'],
+          ['<div class="infp" id="infp" style="display:none">',
+           '<div class="infp" id="infp" style="display: block;">'],
+          ['<div class="meter" id="meter" style="display:none">',
+           '<div class="meter" id="meter" style="display: block;">'],
+          ['<div class="hint" id="dicequal"></div>',
+           `<div class="hint bad-c" id="dicequal">\u26a0\ufe0e These rolls do not look rolled \u2014 ${SNAP_ROLLQ}.</div>`],
+          ['<span class="rollnum" id="dicecount">0</span>',
+           '<span class="rollnum" id="dicecount">73 of 100</span>'],
+        ]) {
+          if (!s.includes(from)) throw new Error('snapshot planting missed: ' + from);
+          s = s.replace(from, to);
+        }
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
         res.end(s);
       });
@@ -1556,9 +1699,13 @@ async function calibrate(browser, fileUrl) {
     await guardChecks(browser, `http://localhost:${PORT}`);
     await diceChecks(browser, `http://localhost:${PORT}`);
     if (process.argv.includes('--calibrate')) await calibrate(browser, fileUrl);
+    await profileCheck(browser, `http://localhost:${PORT}`);
   } finally {
     browser.proc.kill();
     server.close();
+    // throwaway: remove it rather than leave a Chrome profile behind every run
+    await new Promise(z => setTimeout(z, 500));
+    try { fs.rmSync(browser.dir, { recursive: true, force: true, maxRetries: 5 }) } catch {}
   }
   console.log(`\n${fails === 0 ? `all ${count} checks passed` : `${fails} of ${count} checks FAILED`}`);
   process.exit(fails === 0 ? 0 : 1);

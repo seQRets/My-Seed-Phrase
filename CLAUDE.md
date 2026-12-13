@@ -118,7 +118,12 @@ file per release.
    is reported by the browser, not the page, so it reaches no console the page
    can see.
 2. No Math.random() anywhere. crypto.getRandomValues with power-of-two
-   masking; randomWords()/randomIndex() assert the precondition and throw.
+   masking; makeSeed()/randomIndex() assert their preconditions and throw.
+   The self-test's "Phrases it generates for you" runs makeSeed(), the path
+   Generate actually takes, at every length. Until v1.8.7 it ran the older
+   randomWords() + candidates() route that Generate had stopped using, so the
+   button itself went unchecked; randomWords() is gone, and --calibrate draws
+   its own words inside verify.js.
 3. Wordlist byte-identical to official BIP-39 English:
    sha256(WORDS.join("\n")+"\n") =
    2f5eed53a4727b4bf8880d8f3f199efc90e58503646d9ff8eff3a2ed3b24dbda.
@@ -153,14 +158,55 @@ file per release.
    version appears. Notes live in docs/releases/vX.Y.Z.md: a one-line
    summary, "## New"/"## Fixed" in plain English, "still passes 15 of 15".
    release.yml appends "## Verify your download" with the hash itself, so the
-   notes never carry a hand-typed one. Current release: v1.8.6.
+   notes never carry a hand-typed one. Current release: v1.8.7.
 7. Blur rule: anything the generator produces is born hidden (complete AND
-   partial seeds); typed words are born visible, but typing NEVER lifts a blur
+   partial seeds); typed words are born visible, PASTED OR DROPPED ONES ARE
+   BORN HIDDEN (until v1.8.7 a paste of eleven words sat on screen in clear the
+   moment it landed; a paste has nothing to watch being typed, so it is treated
+   like the generator's output, in panel 3 and the roll field alike, the class
+   going on before the text so not one frame shows it), but typing NEVER lifts a blur
    already engaged — a box hidden when typing began stays hidden, so a
    passer-by cannot read the entry; state carries through completion;
    the eye flips it. QR + fingerprint appear only when the phrase is complete.
    The QR modal always opens blurred, reveal is never sticky, canvas wiped on
-   close. Fingerprints are never blurred (identify, can't open). Coming back
+   close. Fingerprints are never blurred (identify, can't open).
+   HIDDEN MEANS DOTS, NOT A SMUDGE OF THE LETTERS. Until v1.8.7 a hidden field
+   drew its real letters as transparent text under a soft text-shadow. That
+   reads straight back: matching a screenshot of the hidden box against all
+   2048 words, rendered and smudged the same way, recovered 12 words of 12 and
+   24 of 24, checksum valid, for a generated seed and for typed words hidden
+   with the eye. Even the heavier .9em smudge My Passphrase keeps as a
+   fallback read 12 of 12. A short word list and a monospace grid are exactly
+   what makes this easy. So, as in My Passphrase v1.20.0,
+   -webkit-text-security:disc turns every character into the same dot, SPACES
+   INCLUDED, under a light .22em shadow so the box still reads as full. All a
+   screenshot shows is how many characters there are. verify.js renders each
+   field hidden with a real seed and with same-length filler and requires
+   identical pixels (and different pixels when shown, so the screenshot is
+   known to be of the field). Browsers without text-security (Firefox before
+   114) get the old heavy smudge, which is readable; that is a known gap,
+   shared with the sister app. Never go back to drawing a secret's real glyphs
+   in any "hidden" state. The QR's blur(14px) is a different case and was not
+   broken: it is about two modules wide, far heavier for its detail than the
+   text smudge was, but it was not attacked either, so treat it as unproven.
+   EVERY SEED FIELD CARRIES autocomplete="off", and not for autofill. Without
+   it Chrome writes the field's contents into the session file in the profile
+   (Default/Sessions, UTF-16), readonly or not, filled by script or not. #gseed
+   and #dseed lacked it until v1.8.7 and their seeds stayed on disk after the
+   browser closed. verify.js asserts the attribute on every <textarea>, and
+   at the end of the run closes Chrome and searches the profile, with a
+   planted field lacking the attribute that must turn up, or the search proves
+   nothing.
+   Seed words written into the page as TEXT carry translate="no": the endings
+   grid, the note naming the chosen ending, and the fingerprints. A browser
+   translating the page sends that text off to be translated and shows a
+   BIP-39 word in another language, which is the wrong word. Form fields are
+   never translated. The status and invalid-word lines NEVER ECHO A WORD: one
+   that is not on the list is named by its place ("Word 3 is not a BIP-39
+   word"), because the box above may be hidden and a misspelt word of a seed
+   is most of that word. Until v1.8.7 they spelled it out in clear right under
+   the dots.
+   Coming back
    via the back button re-blurs whatever is in the box and wipes the QR, and
    erases nothing — the eye puts it back. Closing a panel is different and does
    erase: folding one shut with its own tab button, or opening another panel,
@@ -292,7 +338,9 @@ file per release.
     clipboard: that needs a permission prompt). Only Chromium lets a page write
     to the clipboard outside a click; Safari refuses the clear silently. So the
     copy names "Chrome and Edge" and says Safari does not. Never promise the
-    clear unconditionally. Confirmed in headless Chrome with the timer
+    clear unconditionally. It cannot reach a clipboard history that already
+    kept its own copy (Windows keeps one if asked), so the copy says that too.
+    The warning is one string, COPIED, shared by every copy control. Confirmed in headless Chrome with the timer
     shortened: cleared when you stay, left alone after a copy or a blur.
 13. The page refuses to be framed. frame-ancestors only works as a real HTTP
     header and GitHub Pages cannot send one, so a pre-paint script checks
@@ -372,7 +420,7 @@ file per release.
 
 ## How to verify + release
 
-    node verify.js            # 81 checks: drives real Chrome headless, checks
+    node verify.js            # 85 checks: drives real Chrome headless, checks
                               # the page against an INDEPENDENT BIP-39 +
                               # fingerprint implementation, both origins,
                               # layout 320/390/1440, blur semantics,
@@ -381,7 +429,10 @@ file per release.
                               # close-mid-open, the two-press download gate,
                               # modal reachable on a short screen, and the
                               # frame guard holding with its CSS defeated, and
-                              # the panel explaining a SeedQR's digits
+                              # the panel explaining a SeedQR's digits,
+                              # hidden fields showing nothing but their
+                              # length, and nothing left in the Chrome
+                              # profile on disk once the browser closes
     node verify.js --calibrate  # only when assess() changes
 
 Page self-test must read 15 of 15 (file:// and http).

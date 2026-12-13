@@ -15,7 +15,7 @@
      though default-src 'none' already covers it: a request to a network is the
      one thing this page must never make, so it is said out loud. -->
 <meta http-equiv="Content-Security-Policy"
-      content="default-src 'none'; script-src 'sha256-Ss04wEppl7WHIhjdNmzOhAS8w5blR8MfgSsrYlZhEUc=' 'sha256-Y3g0YMfsIAIe7KZxEEiRTDMoPSZ8p2Cqvdztl1LVMYI=' 'sha256-xwX757PC+abTXE1kplidlcmSmKZKwPuvK/STa19pEPQ='; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+      content="default-src 'none'; script-src 'sha256-Ss04wEppl7WHIhjdNmzOhAS8w5blR8MfgSsrYlZhEUc=' 'sha256-Y3g0YMfsIAIe7KZxEEiRTDMoPSZ8p2Cqvdztl1LVMYI=' 'sha256-yTFlGHnQKa1l+ypI+9GPYHO8ZzY+B40C80P40oc3SN4='; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="description" content="Make a BIP-39 seed phrase from your browser's randomness or your own dice rolls, or find every valid final word for words you already have. One self-contained file that works offline, never touches the internet, SeedQR export.">
 <title>My Seed Phrase</title>
 <!-- The same mark as the header, inline. A data: URI is not a fetch, so this adds
@@ -181,7 +181,6 @@
         padding:clamp(2rem,4.2vw,2.9rem) clamp(1.4rem,3vw,2.1rem);
         margin-bottom:1.15rem;box-shadow:var(--cardedge),var(--shadow);
         -webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur)}
-  .card.hot{border-color:rgba(247,147,26,0.55);background:rgba(247,147,26,0.06)}
   .h{font-size:var(--fs-xs);font-weight:700;letter-spacing:.22em;color:var(--dim);
      text-transform:uppercase;margin-bottom:1.1rem}
   .cardhead{display:flex;align-items:flex-start;justify-content:space-between;gap:.6rem 1rem;
@@ -208,10 +207,20 @@
     border-radius:12px;background:var(--field);color:var(--ink);resize:vertical;
     font:15px/1.9 var(--mono);letter-spacing:.02em}
   textarea::placeholder{color:var(--dim)}
-  /* A generated seed arrives hidden: transparent text with a soft shadow blurs
-     it without blurring the box, so a shoulder-surfer sees smudges, not words.
-     The eye button lifts it. */
-  textarea.shield{color:transparent;text-shadow:0 0 .55em var(--muted);caret-color:transparent}
+  /* A generated seed arrives hidden, and the eye button lifts it. Hidden used
+     to mean the letters drawn as a soft smudge, and a smudge of real letters
+     reads straight back: matched against all 2048 words blurred the same way,
+     a screenshot of the hidden box gave up 12 words of 12, and 24 of 24. So,
+     as in My Passphrase, every character becomes the same dot, spaces
+     included, which leaves no letters and no word lengths to match — only how
+     many characters there are. A light shadow softens the dots without fading
+     them, so the box still reads as full. A browser without text-security
+     gets the old heavier smudge on the letters, which the same match also
+     reads; every current browser has text-security (Firefox since 114). */
+  textarea.shield,#rolls.shield{color:transparent;text-shadow:0 0 .9em var(--muted);caret-color:transparent}
+  @supports (-webkit-text-security:disc){
+    textarea.shield,#rolls.shield{-webkit-text-security:disc;text-shadow:0 0 .22em var(--ink)}
+  }
   textarea.shield::placeholder{text-shadow:none}
   .inwrap{position:relative}
   .inwrap.on textarea{padding-right:7.9rem}
@@ -257,6 +266,10 @@
     border-color:rgba(236,122,12,.9);color:#1A0E00;transform:translateY(-1px);
     box-shadow:inset 0 1px 0 rgba(255,255,255,.4),0 12px 26px -8px rgba(247,147,26,.75)}
   button.primary:active{transform:translateY(0)}
+  /* Not in dark: on a dark card the glow spread into an orange haze around the
+     button. The highlight along its top edge stays. */
+  :root[data-theme="dark"] button.primary,
+  :root[data-theme="dark"] button.primary:hover{box-shadow:inset 0 1px 0 rgba(255,255,255,.35)}
   /* The dice button is the first control here that can be unavailable, and a
      primary button that cannot be pressed must not still look like the thing
      to press. Greyed, not merely dimmed, so it reads as off rather than faint. */
@@ -372,10 +385,6 @@
   .pathbody>.row{justify-content:flex-end}
   .pathbody>.row+.inwrap{margin-top:1rem}
   .pathbody>.inwrap+.row{margin-top:1rem}
-  .sublab{font-size:var(--fs-xs);font-weight:700;letter-spacing:.18em;text-transform:uppercase;
-    color:var(--dim);margin-top:1.4rem}
-  .pathbody>.sublab:first-child{margin-top:0}
-  .pathnote{font-size:var(--fs-sm);color:var(--muted);line-height:1.6;margin:.5rem 0 0}
   /* Below 560px there is not enough width for a badge, a title and a button on
      one line — the title collapses to one word per line. Drop the button to its
      own row rather than letting it eat the heading. */
@@ -385,17 +394,11 @@
     .pathbtn{justify-self:start;margin-top:.55rem}
   }
   /* ---- dice ---- */
-  .dicelede{font-size:var(--fs-md);color:var(--muted);line-height:1.6;margin:.2rem 0 0}
-  .dicelede+.dicelede{margin-top:.7rem}
-  /* The rolls are the seed in another form, so the warning that says so gets the
-     same red box as the download gate, not the dim .hint colour. */
-  /* hugs its sentence rather than stretching the full width — a short warning
-     ringed by empty box reads as decoration. max-width keeps it wrapping
-     inside the card on a narrow screen instead of overflowing. */
-  /* Still used by the stale, weak-rolls and repeat-generation warnings, which
-     fire mid-flow and must stand out. Only the standing "these numbers are your
-     seed" box stopped using it: that warning moved into the roll field's
-     placeholder, where it is read before the first roll is typed. */
+  /* The stale, weak-rolls and repeat-generation warnings fire mid-flow and must
+     stand out, so they get the download gate's red box rather than the dim
+     .hint colour. The box hugs its sentence, since a short warning ringed by
+     empty box reads as decoration, and max-width keeps it wrapping on a narrow
+     screen. verify.js asserts all three keep a solid border. */
   .dicewarn{display:table;width:fit-content;max-width:100%;
     font-size:var(--fs-sm);color:var(--red-ink);border:1px solid var(--red-ink);
     border-radius:10px;padding:.7rem .8rem;margin-top:1rem;line-height:1.6;
@@ -423,8 +426,6 @@
   #rolls::placeholder{color:var(--muted);letter-spacing:.02em}
   #rolls:focus{outline:none;border-color:rgba(247,147,26,.6);
     box-shadow:0 0 0 3px rgba(247,147,26,.09)}
-  #rolls.shield{color:transparent;text-shadow:0 0 .55em var(--muted);caret-color:transparent}
-  #rolls.shield::placeholder{text-shadow:none}
   .rollrow{display:flex;justify-content:space-between;align-items:baseline;gap:1rem;
     margin:.9rem 0 .55rem}
   .rollnum{font:700 var(--fs-md) var(--mono);color:var(--ink)}
@@ -639,7 +640,7 @@
        paired label on a single line. */
     .row{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));
          gap:.55rem;align-items:stretch}
-    .row .primary,.row select,#test,#gen,#genfull{grid-column:1 / -1}
+    .row .primary,.row select,#test,#genfull{grid-column:1 / -1}
     .row button,.row select{width:100%;padding-left:.6rem;padding-right:.6rem;
                             letter-spacing:.06em}
     /* the ⓘ is a button too, so the width:100% above stretched it into a
@@ -657,7 +658,7 @@
   /* the generate labels are the longest on the page; the very narrowest
      screens need slightly smaller type to keep them on one line */
   @media(max-width:344px){
-    #genfull,#gen{font-size:var(--fs-xs);letter-spacing:.03em}
+    #genfull{font-size:var(--fs-xs);letter-spacing:.03em}
   }
 </style>
 <script>try{if(localStorage.getItem("bip39-theme")==="dark")document.documentElement.setAttribute("data-theme","dark")}catch(e){}
@@ -784,8 +785,12 @@ try{if(window.top!==window.self)document.documentElement.setAttribute("data-fram
           <button class="primary" id="genfull">Generate</button>
           <button id="gclr">Clear</button>
         </div>
+      <!-- autocomplete="off" on every seed field is not about autofill. Without it
+           Chrome writes a field's contents into its session file in the profile,
+           readonly or not, so a generated seed stayed on disk after the browser
+           closed. verify.js closes Chrome and searches the profile for it. -->
       <div class="inwrap" id="gwrap">
-        <textarea id="gseed" readonly spellcheck="false" placeholder="your seed appears here, hidden until you press the eye"></textarea>
+        <textarea id="gseed" readonly spellcheck="false" autocomplete="off" placeholder="your seed appears here, hidden, with an eye to show it"></textarea>
         <div class="inctl" id="gctl" style="display:none">
           <button class="ictl" id="gpeek" type="button" aria-label="Show the seed" aria-pressed="false">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
@@ -802,7 +807,7 @@ try{if(window.top!==window.self)document.documentElement.setAttribute("data-fram
               <path d="M14 14h3v3h-3z"/><path d="M21 14v1M14 21h1M21 20v1h-1"/>
             </svg></button>
         </div>
-        <div class="infp" id="gfp" style="display:none">Master fingerprint&ensp;<b id="gfpv">…</b></div>
+        <div class="infp" id="gfp" style="display:none">Master fingerprint&ensp;<b id="gfpv" translate="no">…</b></div>
       </div>
       <div class="hint" id="ghint" style="display:none"></div>
       </div>
@@ -858,7 +863,7 @@ try{if(window.top!==window.self)document.documentElement.setAttribute("data-fram
       <button id="diceclr">Clear</button>
     </div>
       <div class="inwrap" id="dwrap">
-        <textarea id="dseed" readonly spellcheck="false" placeholder="your seed appears here, hidden until you press the eye"></textarea>
+        <textarea id="dseed" readonly spellcheck="false" autocomplete="off" placeholder="your seed appears here, hidden, with an eye to show it"></textarea>
         <div class="inctl" id="dctl" style="display:none">
           <button class="ictl" id="dpeek" type="button" aria-label="Show the seed" aria-pressed="false">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
@@ -875,7 +880,7 @@ try{if(window.top!==window.self)document.documentElement.setAttribute("data-fram
               <path d="M14 14h3v3h-3z"/><path d="M21 14v1M14 21h1M21 20v1h-1"/>
             </svg></button>
         </div>
-        <div class="infp" id="dfp" style="display:none">Master fingerprint&ensp;<b id="dfpv">…</b></div>
+        <div class="infp" id="dfp" style="display:none">Master fingerprint&ensp;<b id="dfpv" translate="no">…</b></div>
       </div>
       <div class="hint" id="dhint" style="display:none"></div>
       </div>
@@ -908,7 +913,7 @@ try{if(window.top!==window.self)document.documentElement.setAttribute("data-fram
             <path d="M14 14h3v3h-3z"/><path d="M21 14v1M14 21h1M21 20v1h-1"/>
           </svg></button>
       </div>
-      <div class="infp" id="infp" style="display:none">Master fingerprint&ensp;<b id="infpv">…</b></div>
+      <div class="infp" id="infp" style="display:none">Master fingerprint&ensp;<b id="infpv" translate="no">…</b></div>
       </div>
       <div class="invalidnote" id="invalidnote"></div>
       <div class="hint" id="inhint" style="display:none"></div>
@@ -931,8 +936,11 @@ try{if(window.top!==window.self)document.documentElement.setAttribute("data-fram
       <div class="h on" id="outlbl"></div>
       <button id="rand">Pick at random</button>
     </div>
-    <div class="grid" id="grid"></div>
-    <div class="hint" id="randnote" style="display:none"></div>
+    <!-- translate="no" wherever a word of the seed can appear as text. A browser translating the page sends its text away to be
+         translated, and shows a BIP-39 word in another language, which is the
+         wrong word. Form fields are never translated; these are page text. -->
+    <div class="grid" id="grid" translate="no"></div>
+    <div class="hint" id="randnote" style="display:none" translate="no"></div>
       </div>
       </div>
     </details>
@@ -970,7 +978,7 @@ try{if(window.top!==window.self)document.documentElement.setAttribute("data-fram
         screen of whoever opens the tab next, so it is not left there. Write your words down
         before you move on: nothing brings them back.</p>
         <p><b>Make a new seed.</b> Choose a length, press <b>Generate</b>, and a finished
-        phrase appears in that panel's field, blurred until the eye reveals it.
+        phrase appears in that panel's field, hidden until the eye reveals it.
         <b>Clear</b> empties it.</p>
         <p><b>Roll your own randomness.</b> Choose the length you want and the panel tells you
         how many throws it needs: 50 for a 12-word seed, 100 for 24. Type each throw as you go
@@ -988,7 +996,8 @@ try{if(window.top!==window.self)document.documentElement.setAttribute("data-fram
         dice vector, and checks its own word list is unaltered.</p>
         <p>Beside every seed field: the <b>eye</b> shows or hides the words, <b>copy</b> puts
         them on the clipboard, and the <b>QR</b> button shows them as a SeedQR a wallet can
-        scan.</p>
+        scan. Words you paste arrive hidden, as a generated seed does; words you type stay in
+        view while you type them.</p>
       </details>
 
       <div class="grp2">The last word</div>
@@ -1191,7 +1200,7 @@ try{if(window.top!==window.self)document.documentElement.setAttribute("data-fram
         </div>
       </div>
       <div class="qrbox" id="qrbox"><canvas id="qrcanvas" width="1" height="1"></canvas></div>
-      <div class="qrfp">Master fingerprint&ensp;<b id="qrfp">…</b></div>
+      <div class="qrfp">Master fingerprint&ensp;<b id="qrfp" translate="no">…</b></div>
       <div class="hint" id="qrdlhint" style="display:none" aria-live="polite">
         <span id="qrdlmsg"></span>
         <button type="button" id="qrdlgo" style="display:none">Save it anyway</button>
@@ -1220,7 +1229,7 @@ try{if(window.top!==window.self)document.documentElement.setAttribute("data-fram
     <div class="l">MY SEED PHRASE <span>· MAKE OR FINISH A BIP-39 SEED</span></div>
     <!-- bump the version on every release: it lets a saved copy be compared
          against the repo's releases -->
-    <div class="r">v1.8.6 · RUNS OFFLINE</div>
+    <div class="r">v1.8.7 · RUNS OFFLINE</div>
     <details class="creds">
       <summary>Credits</summary>
       <div class="prov">
@@ -3596,21 +3605,28 @@ async function candidates(words) {
   return out;
 }
 
+// A word that is not on the list is named by its place, never spelled out. The
+// box may be hidden, and a misspelt word of a seed is most of that word, so
+// echoing it would put it on screen in clear right under the dots.
+function notWords(words) {
+  const places = words.map((w, i) => IDX.has(w) ? 0 : i + 1).filter(Boolean);
+  const n = places.length;
+  if (!n) return "";
+  return n === 1 ? `Word ${places[0]} is not a BIP-39 word.`
+    : `Words ${places.slice(0, -1).join(", ")} and ${places[n - 1]} are not BIP-39 words.`;
+}
+
 function parse(raw) {
   const words = raw.trim().toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return { err: "Enter your words above." };
-  const bad = [...new Set(words.filter(w => !IDX.has(w)))];
-  if (bad.length) return { err: "Not BIP-39 words: " + bad.join(", ") };
+  const bad = notWords(words);
+  if (bad) return { err: bad };
   if (!CFG[words.length]) return { err: `${words.length} words entered. Give 11, 14, 17, 20 or 23, one short of a full phrase.` };
   return { words };
 }
 
 const $ = id => document.getElementById(id);
 let current = [], prefix = [];
-// True after "Generate complete seed": the finished seed lives in the input box
-// and choosing among the endings updates it there. False in the manual flow,
-// where the assembled phrase is shown beneath the grid instead.
-let whole = false;
 
 function setPeek(visible) {
   $("peek").setAttribute("aria-pressed", String(visible));
@@ -3624,7 +3640,6 @@ function shieldOn() {
   setPeek(false);
 }
 function shieldReset() {
-  whole = false;
   $("in").classList.remove("shield");
   $("inwrap").classList.remove("on", "fp");
   $("inctl").style.display = "none";
@@ -3647,8 +3662,6 @@ function scrubFinish() {
   $("grid").innerHTML = "";
   $("randnote").style.display = "none";
   $("randnote").textContent = "";
-  $("testout").style.display = "none";
-  $("testbody").innerHTML = "";
   $("meter").style.display = "none";
   $("mval").className = "mval";
   $("mval").textContent = "";
@@ -3664,22 +3677,24 @@ function scrubFinish() {
   $("invalidnote").textContent = "";
   $("infpv").textContent = "…";
 }
-// Controls shown, blur left exactly as it stands — for typed or calculated
-// words. The eye, copy and QR serve hand-entered seeds too, and a box that
-// was hidden when typing began stays hidden, so a passer-by never sees the
-// entry. Whole-seed state and the now-stale fingerprint still clear.
 // Everything, for the load-time scrub and nothing else. Each panel's own Clear
 // reaches only its own panel: pressing Clear in one must not empty another, or
-// the panels stop being independent, which is the whole point of them.
+// the panels stop being independent, which is the whole point of them. The
+// verification card belongs to no panel, so it is reset here and only here.
 function scrubDerived() {
   scrubFinish();
   scrubDice();
   madeField.clear();
   diceField.clear();
+  $("testout").style.display = "none";
+  $("testbody").innerHTML = "";
 }
 
+// Controls shown, blur left exactly as it stands — for typed or calculated
+// words. The eye, copy and QR serve hand-entered seeds too, and a box that
+// was hidden when typing began stays hidden, so a passer-by never sees the
+// entry. The now-stale fingerprint still clears.
 function showControls() {
-  whole = false;
   $("inwrap").classList.remove("fp");
   $("inhint").style.display = "none";
   $("infp").style.display = "none";
@@ -3696,9 +3711,9 @@ function showControls() {
   clearSeedVerdict();
   const words = $("in").value.trim().toLowerCase().split(/\s+/).filter(Boolean);
   if ([12, 15, 18, 21, 24].includes(words.length)) {
-    const bad = [...new Set(words.filter(w => !IDX.has(w)))];
-    if (bad.length) {
-      seedVerdict(false, "Not a valid seed. These are not BIP-39 words: " + bad.join(", "));
+    const bad = notWords(words);
+    if (bad) {
+      seedVerdict(false, "Not a valid seed. " + bad);
     } else {
       const token = ++qrOfferCount;
       candidates(words.slice(0, -1)).then(list => {
@@ -3742,7 +3757,7 @@ function showBoxFingerprint() {
   });
 }
 
-async function calculate(reveal = true) {
+async function calculate() {
   if (FRAMED) return false;
   if ($("in").value.trim()) showControls();
   else shieldReset();
@@ -3781,9 +3796,8 @@ async function calculate(reveal = true) {
     el.onclick = () => {
       document.querySelectorAll(".w.sel").forEach(x => x.classList.remove("sel"));
       el.classList.add("sel");
-      // one seed field: choosing an ending completes the phrase in the box at
-      // the top, whichever way the first words got there. The blur carries
-      // over — generated words stay hidden, typed words stay visible.
+      // choosing an ending completes the phrase in this panel's box above,
+      // and the blur carries over: a box that was hidden stays hidden
       $("in").value = [...prefix, w].join(" ");
       updateMeter();
       showBoxFingerprint();
@@ -3796,17 +3810,13 @@ async function calculate(reveal = true) {
     $("grid").appendChild(el);
   });
   $("out").style.display = "block";
-  if (reveal) revealResults();
+  revealResults();
   return true;
 }
 
-// The endings land below the two routes, because the buttons that produce them
-// are down there. Anchoring on the seed card would now throw the reader to the
-// top of the page, away from the button they just pressed and away from the list
-// they asked for. The cost of the move: the strength read-out lives with the box
-// at the top, so it can no longer share a screen with the endings the way it
-// used to. Someone finishing a weak hand-typed phrase sees the result here and
-// the warning up there.
+// The endings appear below panel 3's field, so asking for them scrolls to them
+// (anchored on #out). Nothing else on the page moves when pressed; verify.js
+// asserts both.
 function revealResults() {
   $("out").scrollIntoView({ behavior: "smooth", block: "start" });
 }
@@ -3877,37 +3887,35 @@ async function selfTest() {
   if (low) calcOk++;
   const CALC_TOTAL = V.length + 1;
 
-  // --- the whole-phrase button, end to end --------------------------------
-  // Runs exactly what the button runs: draw, work out the endings, pick one.
-  // A phrase is only right if its own prefix produces it, so the ending is
-  // checked against candidates() rather than assumed. Repeats are drawn too:
+  // --- the Generate button, end to end ------------------------------------
+  // Runs exactly what Generate runs, makeSeed(), at every length. A phrase is
+  // only right if its own first words produce its ending, so the ending is
+  // checked against candidates(), the route the published examples above have
+  // just held to the standard, rather than assumed. Repeats are drawn too:
   // identical phrases would mean the randomness is not reaching the output.
+  // (This used to draw through the endings machinery instead, which Generate
+  // stopped using when panel 1 began drawing its entropy whole, so the button
+  // itself went unchecked.)
   let genOk = false, genResult = "";
   try {
-    const lengths = Object.keys(CFG).map(Number);
+    const lengths = Object.values(CFG).map(c => c.n);
     const made = [];
-    for (const k of lengths) {
-      const words = randomWords(k);
-      const ends = await candidates(words);
-      const pick = ends[randomIndex(ends.length)];
-      made.push({ k, ends, pick, phrase: [...words, pick] });
+    for (const n of lengths) {
+      const words = await makeSeed(n);
+      made.push({ n, words, ends: await candidates(words.slice(0, -1)) });
     }
-    const rightLength = made.every(m => m.phrase.length === CFG[m.k].n);
-    const accepted = made.every(m => m.ends.includes(m.pick));
+    const rightLength = made.every(m => m.words.length === m.n);
+    const accepted = made.every(m => m.ends.includes(m.words[m.n - 1]));
     const repeats = new Set();
-    for (let i = 0; i < 4; i++) {
-      const w = randomWords(23);
-      const e = await candidates(w);
-      repeats.add([...w, e[randomIndex(e.length)]].join(" "));
-    }
+    for (let i = 0; i < 4; i++) repeats.add((await makeSeed(24)).join(" "));
     genOk = rightLength && accepted && repeats.size === 4;
     genResult = !rightLength ? "wrong number of words"
-              : !accepted ? "chose an ending its own checksum rejects"
+              : !accepted ? "made a phrase its own checksum rejects"
               : repeats.size !== 4 ? "repeated draws came out identical"
               : `all ${lengths.length} lengths valid, repeated draws all different`;
   } catch (e) { genOk = false; genResult = "failed: " + e.message }
   detail.push(row("Phrases it generates for you",
-    "every word drawn at random, and the ending must be one its own checksum accepts",
+    "what Generate makes, at every length, must pass its own checksum",
     genResult, genOk));
 
   detail.push(`<tr class="grp"><td colspan="3">Has this page been tampered with?</td></tr>`);
@@ -3972,8 +3980,8 @@ async function selfTest() {
 
   let rngOk = false;
   try {
-    rngOk = !!(globalThis.crypto && crypto.getRandomValues)
-         && WORDS.length === 2048 && new Set(randomWords(64)).size > 1;
+    const draw = crypto.getRandomValues(new Uint8Array(32)), i = randomIndex(128);
+    rngOk = WORDS.length === 2048 && new Set(draw).size > 1 && i >= 0 && i < 128;
   } catch (e) { rngOk = false }
   const rngResult = rngOk ? "present and working"
                           : "missing: do not generate a phrase here";
@@ -4032,24 +4040,6 @@ function netBadge() {
   $("badgetxt").textContent = online
     ? (local ? "Online: disconnect first" : "Online: your secret is at risk")
     : "Offline: safe to generate";
-}
-
-/* ---- generating words ----------------------------------------------- */
-// The wordlist is 2048 = 2^11 entries, so 11 raw bits index it directly: mask
-// off the low 11 bits of a random 16-bit draw and every word is exactly equally
-// likely. No modulo, so no modulo bias; no rejection sampling, so no branch that
-// could bias the result or silently never run. The assertion below is what makes
-// that reasoning safe — if the list were ever not a power of two, masking would
-// be wrong, and this refuses to generate rather than quietly skewing.
-const INDEX_BITS = 11;
-function randomWords(count) {
-  if (!globalThis.crypto || !crypto.getRandomValues)
-    throw new Error("no cryptographic RNG available in this browser");
-  if (WORDS.length !== (1 << INDEX_BITS))
-    throw new Error("wordlist is not 2^" + INDEX_BITS + " entries; masking would bias");
-  const buf = new Uint16Array(count);
-  crypto.getRandomValues(buf);
-  return [...buf].map(v => WORDS[v & (WORDS.length - 1)]);
 }
 
 /* ---- entropy assessment --------------------------------------------- */
@@ -4182,9 +4172,11 @@ addEventListener("click", () => document.querySelectorAll(".tipwrap.on").forEach
 updateMeter();
 
 /* ---- random pick ---------------------------------------------------- */
-// Candidate counts are always a power of two (8, 16, 32, 64 or 128), so the same
-// masking argument applies: the low log2(n) bits of a uniform byte are uniform.
-// Asserted rather than assumed.
+// Candidate counts are always a power of two (8, 16, 32, 64 or 128), so masking
+// is exact: the low log2(n) bits of a uniform byte are uniform. No modulo, so no
+// modulo bias; no rejection loop, so no branch that could skew the draw or
+// quietly never run. Asserted rather than assumed: were a count ever not a
+// power of two, masking would be wrong, and this refuses rather than skewing.
 function randomIndex(n) {
   if (!globalThis.crypto || !crypto.getRandomValues)
     throw new Error("no cryptographic RNG available in this browser");
@@ -4196,24 +4188,14 @@ function randomIndex(n) {
 }
 
 // Choosing the ending. Clicking the chip is what builds the phrase, so this
-// clicks it rather than duplicating that code. `whole` only changes the note:
-// when every word came from the generator the caveat about hand-picked words
-// no longer applies, and the opposite needs saying instead.
+// clicks it rather than duplicating that code.
 function pickAtRandom() {
   if (FRAMED) return;
   if (!current.length) return;
   const chips = [...document.querySelectorAll("#grid .w")];
   const i = randomIndex(current.length);
-  chips[i].click();                     // routes to the box or the block below by mode
-  const cfg = CFG[prefix.length];
-  const tail = 11 - cfg.cs;
-  if (whole) {
-    $("inhint").style.display = "block";
-    $("inhint").textContent =
-      `All ${cfg.n} words came from your browser’s random number generator. Write it down by `
-      + `hand before you do anything else.`;
-    return;
-  }
+  chips[i].click();
+  const tail = 11 - CFG[prefix.length].cs;
   chips[i].scrollIntoView({ block: "nearest", behavior: "smooth" });
   $("randnote").textContent =
     `Picked “${current[i]}” with your browser’s random number generator, the one built for `
@@ -4227,9 +4209,8 @@ $("rand").onclick = () => pickAtRandom();
 // Panel 1 draws its entropy whole rather than borrowing the endings machinery:
 // 16 bytes for 12 words through 32 for 24, then the same entropyToWords() the
 // dice route uses. No masking, so nothing to bias; no candidates(), so panel 1
-// touches none of panel 2's state. randomWords()'s power-of-two assertion has no
-// job here, but entropyToWords indexes 11 bits at a time, so the list must still
-// be 2048 long and this says so rather than assuming it.
+// touches none of panel 3's state. entropyToWords indexes 11 bits at a time, so
+// the list must be 2048 long, and this says so rather than assuming it.
 async function makeSeed(len) {
   if (!globalThis.crypto || !crypto.getRandomValues)
     throw new Error("no cryptographic RNG available in this browser");
@@ -4249,9 +4230,11 @@ $("genfull").onclick = async () => {
       + `Write it down by hand before you do anything else — closing this panel `
       + `erases it, and nothing brings it back.`);
   } catch (e) {
+    // in panel 1's own hint: this used to land in panel 3's status line, inside
+    // a panel that is shut whenever this one is open, so nobody saw it
     madeField.clear();
-    $("st").className = "status bad";
-    $("st").textContent = "✕  " + e.message + ". Do not use this page to generate a phrase.";
+    $("ghint").style.display = "block";
+    $("ghint").textContent = "✕  " + e.message + ". Do not use this page to generate a phrase.";
   }
 };
 
@@ -4259,10 +4242,10 @@ document.querySelectorAll("#dicesizes .size").forEach(b =>
   b.addEventListener("click", () => setDiceTarget(+b.dataset.w)));
 $("rolls").addEventListener("input", updateDice);
 /* ---- a result field, one per panel that makes a seed ----------------- */
-// Panels 1 and 3 each own a field. Nothing is shared: a seed made by one never
+// Panels 1 and 2 each own a field. Nothing is shared: a seed made by one never
 // appears in another, which is the point of the three-panel split. The cost is
 // that invariant 7 now governs three fields rather than one, so each registers
-// what it writes with scrubDerived() and re-blurs itself on return. Panel 2
+// what it writes with scrubDerived() and re-blurs itself on return. Panel 3
 // keeps its own older machinery because it does a different job: it takes words
 // in as well as putting them out.
 function resultField(p) {
@@ -4308,11 +4291,7 @@ function resultField(p) {
   el("copy").onclick = () => {
     copy(api.value());
     el("hint").style.display = "block";
-    el("hint").textContent = "⚠︎ Copied. The clipboard can be read by any program running on "
-      + "this computer, and a Mac will pass it to your iPhone and iPad. In Chrome and Edge it "
-      + "is cleared after 60 seconds if you stay on this page and copy nothing else; Safari "
-      + "does not allow that. For a seed that will hold real money, write it down by hand "
-      + "instead.";
+    el("hint").textContent = COPIED;
   };
   el("qr").onclick = () => openSeedQR(api.value());
   return api;
@@ -4500,7 +4479,7 @@ async function diceGenerate(acknowledged) {
   $("diceanyway").style.display = "none";
   const ent = await rollsToEntropy(rolls);
   const words = await entropyToWords(ent.slice(0, best / 3 * 4));   // 12→16B … 24→32B
-  // panel 3 writes into panel 3, and nowhere else
+  // the dice panel writes into its own field, and nowhere else
   diceField.show(words,
     `All ${best} words came from your dice, including the last one. Write it down by hand `
     + `before you do anything else.`);
@@ -4515,9 +4494,6 @@ async function diceGenerate(acknowledged) {
   diceMadeFrom = rolls; diceMadeCount++;
   updateDice();
 }
-
-// The two routes are a choice, not a checklist: opening one closes the other,
-// so the page never shows two half-open paths competing for the same box.
 
 $("dicego").onclick = () => diceGenerate(false);
 $("diceanyway").onclick = () => diceGenerate(true);
@@ -4544,8 +4520,9 @@ function setDicePeek(hidden) {
   $("dicepeek").setAttribute("aria-pressed", String(!hidden));
   $("dicepeek").setAttribute("aria-label", hidden ? "Show the rolls" : "Hide the rolls");
 }
-// Rolls you typed are born visible, like words you typed — but anything that
-// brings the page back finds them hidden, and they are never erased.
+// Rolls you type are born visible, like words you type (a paste arrives
+// hidden) — but anything that brings the page back finds them hidden, and they
+// are never erased.
 const diceHide = () => setDicePeek(true);
 $("dicepeek").onclick = () => setDicePeek(!$("rolls").classList.contains("shield"));
 function clearMake() { madeField.clear() }
@@ -4571,12 +4548,6 @@ function scrubDice() {
 
 /* ---- the in-box controls ------------------------------------------- */
 $("peek").onclick = () => setPeek(!$("in").classList.toggle("shield"));
-/* ---- SeedQR ---------------------------------------------------------- */
-// The standard SeedQR encoding: each word's position in the list, zero-padded
-// to four digits, concatenated into one number. Purely positional — no
-// hashing, no versioning — which is why any wallet with SeedQR support can
-// read it. Numeric QR mode, as the format specifies; byte mode would
-// scan the same but waste a third of the modules.
 /* ---- master fingerprint ---------------------------------------------- */
 // The BIP-32 master fingerprint: phrase -> seed (PBKDF2-SHA512, from
 // crypto.subtle) -> master key (HMAC-SHA512, from crypto.subtle) -> compressed
@@ -4687,6 +4658,12 @@ async function fingerprintOfSeed(seed) {
 }
 const masterFingerprint = async words => fingerprintOfSeed(await bip39Seed(words));
 
+/* ---- SeedQR ---------------------------------------------------------- */
+// The standard SeedQR encoding: each word's position in the list, zero-padded
+// to four digits, concatenated into one number. Purely positional — no
+// hashing, no versioning — which is why any wallet with SeedQR support can
+// read it. Numeric QR mode, as the format specifies; byte mode would
+// scan the same but waste a third of the modules.
 function seedqrDigits(words) {
   return words.map(w => String(IDX.get(w)).padStart(4, "0")).join("");
 }
@@ -4727,18 +4704,8 @@ $("qrdl").onclick = () => {
 
 $("qrdlgo").onclick = () => {
   if (!lastQR) return;
-  const n = lastQR.getModuleCount(), quiet = 4;
-  const scale = Math.ceil(2048 / (n + quiet * 2));
-  const size = (n + quiet * 2) * scale;
   const c = document.createElement("canvas");
-  c.width = c.height = size;
-  const ctx = c.getContext("2d");
-  ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, size, size);
-  ctx.fillStyle = "#000";
-  for (let row = 0; row < n; row++)
-    for (let col = 0; col < n; col++)
-      if (lastQR.isDark(row, col))
-        ctx.fillRect((col + quiet) * scale, (row + quiet) * scale, scale, scale);
+  drawQR(c, lastQR, Math.ceil(2048 / (lastQR.getModuleCount() + 8)));
   c.toBlob(b => {
     const u = URL.createObjectURL(b);
     const a = document.createElement("a");
@@ -4751,6 +4718,19 @@ $("qrdlgo").onclick = () => {
       + "picture is the seed. Delete it as soon as it has done its job.";
   }, "image/png");
 };
+// Black modules on white with the four-module quiet zone the format asks for.
+// The modal draws at 8px a module; the saved file at about 2048px a side.
+function drawQR(c, qr, scale) {
+  const n = qr.getModuleCount(), quiet = 4, size = (n + quiet * 2) * scale;
+  c.width = c.height = size;
+  const ctx = c.getContext("2d");
+  ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, size, size);
+  ctx.fillStyle = "#000";
+  for (let row = 0; row < n; row++)
+    for (let col = 0; col < n; col++)
+      if (qr.isDark(row, col))
+        ctx.fillRect((col + quiet) * scale, (row + quiet) * scale, scale, scale);
+}
 // Every open starts blurred — the reveal is for the moment a scanner is
 // actually pointed at the screen, so it is deliberately not sticky.
 function qrShield(on) {
@@ -4779,17 +4759,7 @@ async function openSeedQR(text) {
   qr.addData(seedqrDigits(words), "Numeric");
   qr.make();
   lastQR = qr;                          // the download button reuses this matrix
-  const n = qr.getModuleCount(), scale = 8, quiet = 4;
-  const size = (n + quiet * 2) * scale;
-  const c = $("qrcanvas");
-  c.width = c.height = size;
-  const ctx = c.getContext("2d");
-  ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, size, size);
-  ctx.fillStyle = "#000";
-  for (let row = 0; row < n; row++)
-    for (let col = 0; col < n; col++)
-      if (qr.isDark(row, col))
-        ctx.fillRect((col + quiet) * scale, (row + quiet) * scale, scale, scale);
+  drawQR($("qrcanvas"), qr, 8);
   qrShield(true);
   $("qrveil").style.display = "flex";
   $("qrclose").focus();
@@ -4816,11 +4786,7 @@ addEventListener("keydown", e => {
 $("incopy").onclick = () => {
   copy($("in").value.trim());
   $("inhint").style.display = "block";
-  $("inhint").textContent = "⚠︎ Copied. The clipboard can be read by any program running on "
-    + "this computer, and a Mac will pass it to your iPhone and iPad. In Chrome and Edge it "
-    + "is cleared after 60 seconds if you stay on this page and copy nothing else; Safari "
-    + "does not allow that. For a seed that will hold real money, write it down by hand "
-    + "instead.";
+  $("inhint").textContent = COPIED;
 };
 
 // Copy, then clear the clipboard a minute later without ever reading it. A
@@ -4834,6 +4800,14 @@ $("incopy").onclick = () => {
 // Only Chromium lets a page write to the clipboard outside a click. Safari
 // refuses the clear (the catch swallows it), so the copy under the box names
 // the browsers that do it rather than promising it everywhere.
+// Said under every copy control, from this one string so they cannot drift.
+// Clearing writes an empty clipboard over the seed; it cannot reach a history
+// that has already kept its own copy, so it promises nothing about one.
+const COPIED = "⚠︎ Copied. The clipboard can be read by any program running on this "
+  + "computer, a Mac will pass it to your iPhone and iPad, and Windows can keep it in its "
+  + "clipboard history. In Chrome and Edge it is cleared after 60 seconds if you stay on "
+  + "this page and copy nothing else, though not from a history; Safari does not allow "
+  + "that. For a seed that will hold real money, write it down by hand instead.";
 let clipTimer = null, clipStale = false;
 window.addEventListener("blur", () => { clipStale = true; });
 document.addEventListener("copy", () => { clipStale = true; });
@@ -4862,6 +4836,15 @@ $("wlhash").onclick = () => {
   $("wlhash").setAttribute("aria-expanded", String(!open));
   $("wlhash").title = open ? "Show the whole value" : "Shorten";
 };
+// Pasted or dropped text arrives whole, the way the generator's output does, so
+// it is born hidden the same way: there is nothing to watch being typed, and
+// otherwise eleven pasted words sat on screen in clear the moment they landed.
+// The class goes on before the text does, so not one frame shows it. Typing
+// still shows what is typed, and the eye lifts either.
+for (const ev of ["paste", "drop"]) {
+  $("in").addEventListener(ev, () => { $("in").classList.add("shield"); setPeek(false); });
+  $("rolls").addEventListener(ev, () => setDicePeek(true));
+}
 $("in").addEventListener("input", () => {
   // typing keeps whatever blur is engaged — a box hidden when typing began
   // stays hidden, so a passer-by never sees the entry — and the eye, copy
